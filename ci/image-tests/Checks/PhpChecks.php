@@ -27,14 +27,17 @@ use const JSON_THROW_ON_ERROR;
  */
 trait PhpChecks
 {
+    private const string COMPOSER = '/usr/local/bin/composer';
+
     /**
-     * The security releases of 2026-10-21, https://www.php.net/
+     * The security releases of 2026-11-19, https://www.php.net/
      */
     private const array MINIMUM_PHP_VERSIONS = [
-        '8.2' => '8.2.35',
-        '8.3' => '8.3.36',
-        '8.4' => '8.4.27',
-        '8.5' => '8.5.12',
+        '8.2' => '8.2.36',
+        '8.3' => '8.3.37',
+        '8.4' => '8.4.28',
+        '8.5' => '8.5.13',
+        '8.6' => '8.6.0',
     ];
 
     public function testPhpServiceDirectory(): void
@@ -190,6 +193,30 @@ trait PhpChecks
         self::assertContains('imap', $this->lines($this->stdout('php -m')));
     }
 
+    /**
+     * The official PHP images, and so the images built on them, are thread safe (ZTS) from PHP 8.6 on.
+     */
+    public function testPhpThreadSafety(): void
+    {
+        self::assertSame(self::image()->isThreadSafe() ? 'true' : 'false', $this->stdout("php -r 'var_export((bool) PHP_ZTS);'"));
+    }
+
+    /**
+     * The Debian images load the ionCube Loader up to PHP 8.5; the Alpine images and PHP 8.6 and later have none.
+     */
+    public function testIonCubeLoaderUpToPhp85OnDebian(): void
+    {
+        $result = $this->assertCommandSucceeds("php -r 'var_export(extension_loaded(\"ionCube Loader\"));'");
+        $this->assertNoPhpErrors($result->stdout . $result->stderr);
+        if (!self::image()->hasIonCube()) {
+            self::assertSame('false', $result->stdout);
+            return;
+        }
+
+        self::assertSame('true', $result->stdout);
+        self::assertStringContainsString('with the ionCube PHP Loader', $this->stdout('php -v'));
+    }
+
     public function testPhpScansTheImageIniFiles(): void
     {
         $files = $this->stdout('php -r "echo php_ini_scanned_files();"');
@@ -204,13 +231,13 @@ trait PhpChecks
 
     public function testComposer(): void
     {
-        foreach (['/usr/local/bin/composer', '/usr/local/bin/composer1', '/usr/local/bin/composer2'] as $path) {
+        foreach ([self::COMPOSER, '/usr/local/bin/composer1', '/usr/local/bin/composer2'] as $path) {
             $file = $this->file($path);
             self::assertTrue($file->isFile, $path . ' should be a file');
             self::assertTrue($file->isExecutable, $path . ' should be executable');
         }
 
-        $this->assertCommandSucceeds('/usr/local/bin/composer');
+        $this->assertCommandSucceeds(self::COMPOSER);
     }
 
     /**
@@ -269,5 +296,44 @@ trait PhpChecks
         $values = json_decode($this->stdout('php -r ' . escapeshellarg($script)), true, 512, JSON_THROW_ON_ERROR);
 
         return array_combine($names, array_map(strval(...), $values));
+    }
+
+    /**
+     * PIE is only mounted while the RUN instructions that install extensions run, and they remove its working
+     * directory.
+     */
+    public function testPieIsOnlyThereDuringTheBuild(): void
+    {
+        foreach (['/usr/local/bin/pie', '/tmp/pie'] as $path) {
+            $file = $this->file($path);
+            self::assertFalse($file->exists || $file->isSymlink, $path . ' should not exist');
+        }
+    }
+
+    /**
+     * The scripts of the entrypoint that write the PHP and PHP-FPM settings from the environment.
+     */
+    public function testEntrypointScriptsOfPhp(): void
+    {
+        foreach (['/opt/docker/provision/entrypoint.d/20-php.sh', '/opt/docker/provision/entrypoint.d/20-php-fpm.sh'] as $path) {
+            self::assertTrue($this->file($path)->isFile, $path . ' should be a file');
+        }
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function phpCommands(): iterable
+    {
+        $commands = ['convert' => '/usr/bin/convert', 'gm' => '/usr/bin/gm', 'gs' => '/usr/bin/gs', 'composer' => self::COMPOSER];
+        foreach ($commands as $command => $path) {
+            yield $command => [$command, $path];
+        }
+    }
+
+    #[DataProvider('phpCommands')]
+    public function testPhpCommandIsOnThePath(string $command, string $path): void
+    {
+        self::assertSame($path . "\n", $this->stdout('command -v ' . escapeshellarg($command)));
     }
 }

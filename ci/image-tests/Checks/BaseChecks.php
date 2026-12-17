@@ -7,13 +7,31 @@ namespace Webdevops\Build\ImageTests\Checks;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Webdevops\Build\ImageTests\ImageTestCase;
 
+use function escapeshellarg;
+use function in_array;
+use function trim;
+
 /**
- * Checks of the images based on webdevops/base: the layout under /opt/docker, supervisor and the tools.
+ * Checks of the base layer of the images (template/Dockerfile/images/base.twig and provisioning/base): the layout
+ * under /opt/docker, supervisor and the tools.
  *
  * @phpstan-require-extends ImageTestCase
  */
 trait BaseChecks
 {
+    /** The environment of cron for a job, without MAILTO */
+    private const string CRONJOB_SHELL_ENV = 'env -i PATH=/usr/bin:/bin';
+
+    /**
+     * A command for docker-cronjob-shell, as cron runs it: it prints CRONJOB_SHELL_OUTPUT to stdout and
+     * CRONJOB_SHELL_ERROR to stderr, and ends with 3
+     */
+    private const string CRONJOB_SHELL_COMMAND = '/usr/local/bin/docker-cronjob-shell -c "echo image-test-cronjob-shell | tr a-z A-Z; echo image-test-cronjob-shell-error | tr a-z A-Z >&2; exit 3"';
+
+    private const string CRONJOB_SHELL_OUTPUT = 'IMAGE-TEST-CRONJOB-SHELL';
+
+    private const string CRONJOB_SHELL_ERROR = 'IMAGE-TEST-CRONJOB-SHELL-ERROR';
+
     /**
      * @return array<string, array{string}>
      */
@@ -133,5 +151,125 @@ trait BaseChecks
     public function testBasePackageIsInstalled(string $package): void
     {
         $this->assertPackageInstalled($package);
+    }
+
+    /**
+     * With MAILTO, which a crontab file sets for its jobs, docker-cronjob-shell only runs the command: its output stays
+     * with cron, which mails it as before, see docs/customization.md#cron-jobs. The exit code stays that of the command.
+     */
+    public function testDockerCronjobShellLeavesTheOutputToCronWithMailto(): void
+    {
+        $result = $this->execute(self::CRONJOB_SHELL_ENV . ' MAILTO=root ' . self::CRONJOB_SHELL_COMMAND);
+        self::assertSame(
+            [3, self::CRONJOB_SHELL_OUTPUT . "\n", self::CRONJOB_SHELL_ERROR . "\n"],
+            [$result->exitCode, $result->stdout, $result->stderr],
+            $result->describe(),
+        );
+    }
+
+    /**
+     * Without MAILTO, docker-cronjob-shell sends the output of the command to syslog, stdout at the level info and
+     * stderr at the level err, which syslog-ng writes to the stdout and the stderr of the container. The exit code stays
+     * that of the command.
+     */
+    public function testDockerCronjobShellSendsTheOutputToSyslog(): void
+    {
+        $result = $this->execute(self::CRONJOB_SHELL_ENV . ' ' . self::CRONJOB_SHELL_COMMAND);
+        self::assertSame([3, '', ''], [$result->exitCode, $result->stdout, $result->stderr], $result->describe());
+        $this->eventually(function (): void {
+            [$stdout, $stderr] = self::container()->logStreams();
+            self::assertMatchesRegularExpression('/ cron-job\[\d+\]: ' . self::CRONJOB_SHELL_OUTPUT . '$/m', $stdout);
+            self::assertMatchesRegularExpression('/ cron-job\[\d+\]: ' . self::CRONJOB_SHELL_ERROR . '$/m', $stderr);
+            self::assertDoesNotMatchRegularExpression('/: ' . self::CRONJOB_SHELL_ERROR . '$/m', $stdout);
+            self::assertDoesNotMatchRegularExpression('/: ' . self::CRONJOB_SHELL_OUTPUT . '$/m', $stderr);
+        });
+    }
+
+    /**
+     * docker-cronjob adds a job in the system crontab format, with its user, see docs/customization.md#cron-jobs, and
+     * cron runs it as that user, also in Alpine, whose BusyBox crond reads no /etc/cron.d. In a container of its own,
+     * whose cron starts after the job was added, as in an image built with the job; images that do not start cron
+     * install it first.
+     */
+    public function testDockerCronjobAddsAJobThatCronRunsAsItsUser(): void
+    {
+        $container = $this->startTestContainer('cronjob');
+        $job = 'docker-cronjob ' . escapeshellarg('* * * * * nobody id -un > /tmp/image-test-cronjob');
+        $this->assertCommandSucceeds(
+            in_array('cron', self::services(), true)
+                ? $job . ' && docker-service restart cron'
+                : 'docker-service enable cron && ' . $job . ' && docker-service start cron',
+            $container,
+        );
+        // cron runs the job at the start of the next minute
+        $this->waitFor(function () use ($container): void {
+            self::assertSame("nobody\n", $this->execute('cat /tmp/image-test-cronjob 2>&1', $container)->stdout);
+        }, 30, 3);
+    }
+
+    /**
+     * The commands of the base layer, where the distribution has them: netstat and sed are in /bin in Alpine.
+     *
+     * @return iterable<string, array{string, string}>
+     */
+    public static function baseCommands(): iterable
+    {
+        $commands = [
+            'supervisord' => '#^/usr/bin/supervisord$#',
+            'wget' => '#^/usr/bin/wget$#',
+            'curl' => '#^/usr/bin/curl$#',
+            'zic' => '#^/usr/sbin/zic$#',
+            'netstat' => '#^/(usr/)?bin/netstat$#',
+            'sed' => '#^/(usr/)?bin/sed$#',
+        ];
+        foreach ($commands as $command => $path) {
+            yield $command => [$command, $path];
+        }
+    }
+
+    #[DataProvider('baseCommands')]
+    public function testBaseCommandIsOnThePath(string $command, string $path): void
+    {
+        self::assertMatchesRegularExpression($path, trim($this->stdout('command -v ' . escapeshellarg($command))));
+    }
+
+    /**
+     * The scripts and the configuration of the base layer have exactly the modes 0755 and 0644: no setuid, setgid or
+     * sticky bit.
+     *
+     * @return iterable<string, array{string, string}>
+     */
+    public static function basePermissions(): iterable
+    {
+        $scripts = [
+            '/opt/docker/bin/bootstrap.sh',
+            '/opt/docker/bin/config.sh',
+            '/opt/docker/bin/control.sh',
+            '/opt/docker/bin/entrypoint.sh',
+            '/opt/docker/bin/service.d/supervisor.sh',
+        ];
+        foreach ($scripts as $path) {
+            yield $path => [$path, '-rwxr-xr-x'];
+        }
+
+        $configuration = [
+            '/opt/docker/etc/supervisor.conf',
+            '/opt/docker/etc/supervisor.d/cron.conf',
+            '/opt/docker/etc/supervisor.d/dnsmasq.conf',
+            '/opt/docker/etc/supervisor.d/postfix.conf',
+            '/opt/docker/etc/supervisor.d/ssh.conf',
+            '/opt/docker/etc/supervisor.d/syslog.conf',
+            '/opt/docker/etc/logrotate.d/syslog-ng',
+            '/opt/docker/etc/syslog-ng/syslog-ng.conf',
+        ];
+        foreach ($configuration as $path) {
+            yield $path => [$path, '-rw-r--r--'];
+        }
+    }
+
+    #[DataProvider('basePermissions')]
+    public function testBasePermissions(string $path, string $permissions): void
+    {
+        self::assertSame($permissions, $this->file($path)->permissions(), $path);
     }
 }

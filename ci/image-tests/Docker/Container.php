@@ -50,8 +50,8 @@ final readonly class Container
     /**
      * Creates a container of $image, copies the files under each of $directories into its root directory and starts
      * it. Only files are copied: directories of the image keep their owner and mode, see FileArchive. stdin stays
-     * open, so that an image whose command is a shell, such as webdevops/bootstrap, keeps running. $labels are added
-     * to the container, e.g. to find and remove it later.
+     * open, so that an image whose command is a shell keeps running. $labels are added to the container, e.g. to find
+     * and remove it later.
      *
      * Returns once the entrypoint of the image has run its scripts, which write the configuration from the
      * environment, and has replaced itself with the command, e.g. supervisord.
@@ -100,6 +100,16 @@ final readonly class Container
     }
 
     /**
+     * Restarts the container with docker restart, as Docker does after a restart of the daemon, and returns once the
+     * entrypoint has run its scripts again and has started the command.
+     */
+    public function restart(): void
+    {
+        self::docker(['restart', $this->id]);
+        $this->waitForEntrypoint();
+    }
+
+    /**
      * Whether the container still runs, i.e. its command has not exited.
      */
     public function isRunning(): bool
@@ -112,6 +122,17 @@ final readonly class Container
      */
     public function logs(): string
     {
+        [$stdout, $stderr] = $this->logStreams();
+        return $stdout . $stderr;
+    }
+
+    /**
+     * The container log, split into what the processes of the container wrote to its stdout and to its stderr.
+     *
+     * @return array{string, string}
+     */
+    public function logStreams(): array
+    {
         $process = new Process(['docker', 'logs', $this->id]);
         $process->setTimeout(self::COMMAND_TIMEOUT);
         $process->run();
@@ -119,7 +140,7 @@ final readonly class Container
             throw new RuntimeException(sprintf('docker logs %s failed: %s', $this->id, trim($process->getErrorOutput())));
         }
 
-        return $process->getOutput() . $process->getErrorOutput();
+        return [$process->getOutput(), $process->getErrorOutput()];
     }
 
     /**
@@ -139,7 +160,7 @@ final readonly class Container
 
     /**
      * Waits while process 1 is still the entrypoint, /opt/docker/bin/entrypoint.sh started as /entrypoint. Images
-     * without it, such as webdevops/bootstrap, are ready at once.
+     * without it are ready at once.
      */
     private function waitForEntrypoint(): void
     {

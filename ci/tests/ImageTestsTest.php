@@ -22,12 +22,21 @@ final class ImageTestsTest extends TestCase
         self::assertNull($imageTests->testFile('php-nginx'), 'the fixture has no PhpNginxTest.php');
     }
 
+    public function testUnpublishedAliasOf(): void
+    {
+        $imageTests = new ImageTests(TemporaryRepository::FIXTURE);
+
+        self::assertSame('php', $imageTests->unpublishedAliasOf('php-official', '8.6'));
+        self::assertNull($imageTests->unpublishedAliasOf('php-official', '8.5'), 'published');
+        self::assertNull($imageTests->unpublishedAliasOf('php', '8.6'), 'no deprecated name');
+    }
+
     public function testEveryImageWithTestsInTheRepositoryHasAClass(): void
     {
         $imageTests = new ImageTests(__DIR__ . '/../..');
 
         self::assertSame('ci/image-tests/Images/PhpNginxDevTest.php', $imageTests->testFile('php-nginx-dev'));
-        self::assertSame('ci/image-tests/Images/BaseAppTest.php', $imageTests->testFile('base-app'));
+        self::assertSame('ci/image-tests/Images/PhpApacheTest.php', $imageTests->testFile('php-apache'));
         self::assertNull($imageTests->testFile('toolbox'));
     }
 

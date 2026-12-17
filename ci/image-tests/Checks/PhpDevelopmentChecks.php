@@ -24,6 +24,16 @@ trait PhpDevelopmentChecks
         self::assertNotContains('blackfire', $modules);
     }
 
+    /**
+     * The Debian -dev images load the Tideways extension, the Alpine ones have none.
+     */
+    public function testTidewaysIsLoadedInTheDebianImages(): void
+    {
+        $result = $this->assertCommandSucceeds("php -r 'var_export(extension_loaded(\"tideways\"));'");
+        $this->assertNoPhpErrors($result->stdout . $result->stderr);
+        self::assertSame(self::image()->isAlpine() ? 'false' : 'true', $result->stdout);
+    }
+
     public function testSettingsForDevelopment(): void
     {
         self::assertSame([
@@ -38,5 +48,14 @@ trait PhpDevelopmentChecks
             'xdebug.mode', 'xdebug.start_with_request', 'opcache.memory_consumption', 'opcache.revalidate_freq',
             'opcache.validate_timestamps', 'opcache.interned_strings_buffer', 'opcache.max_accelerated_files',
         ]));
+    }
+
+    /**
+     * The Blackfire CLI, which also runs the Blackfire agent.
+     */
+    public function testBlackfireCli(): void
+    {
+        $this->assertRootScript('/usr/bin/blackfire');
+        self::assertSame("/usr/bin/blackfire\n", $this->stdout('command -v blackfire'));
     }
 }

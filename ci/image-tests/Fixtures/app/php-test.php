@@ -50,6 +50,11 @@ switch ($_GET['test']) {
         break;
 
     case 'sleep':
+        // time_limit=0 lifts max_execution_time first: in thread-safe PHP (8.6), the time in sleep() counts towards it
+        if (isset($_GET['time_limit'])) {
+            set_time_limit((int) $_GET['time_limit']);
+        }
+
         sleep((int) ($_GET['seconds'] ?? 0));
         echo 'slept';
         break;
@@ -121,6 +126,11 @@ switch ($_GET['test']) {
 
     case 'session_name':
         echo session_name();
+        break;
+
+    case 'application_path':
+        // a variable of the container, which PHP-FPM passes on to its workers unless clear_env is set
+        echo getenv('APPLICATION_PATH') === false ? 'not set' : getenv('APPLICATION_PATH');
         break;
 
     default:

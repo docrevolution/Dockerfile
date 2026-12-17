@@ -47,6 +47,22 @@ trait PhpEnvironmentChecks
     }
 
     /**
+     * PHP_MAX_EXECUTION_TIME=1 and a request that sleeps for 3 s: thread-safe PHP (PHP 8.6) counts the elapsed time,
+     * waiting included, and stops the script; otherwise only the time PHP itself runs counts.
+     */
+    public function testPhpMaxExecutionTimeCountsWaitingOnlyInThreadSafePhp(): void
+    {
+        $body = $this->phpFpmBody($this->environmentContainer(), 'test=sleep&seconds=3');
+        if (!self::image()->isThreadSafe()) {
+            self::assertSame('slept', $body);
+            return;
+        }
+
+        self::assertStringContainsString('Maximum execution time of 1 second exceeded', $body);
+        self::assertStringNotContainsString('slept', $body);
+    }
+
+    /**
      * PHP_POST_MAX_SIZE=1M: PHP discards a body of 2 MiB. PHP_UPLOAD_MAX_FILESIZE=512K: an upload of 600 KiB fails with
      * UPLOAD_ERR_INI_SIZE (1), one of 100 KiB arrives.
      */
@@ -195,8 +211,8 @@ trait PhpEnvironmentChecks
     /**
      * Without php.error_log, PHP-FPM logs the errors of PHP scripts to /docker.stderr, which the container of the class,
      * without LOG_STDERR, links to the stderr of the container: the message of error_log() reaches the container log.
-     * With LOG_STDERR, it reaches that file where a worker of PHP-FPM may write to it, as in webdevops/php; the setting
-     * is checked too, because the container log alone would not tell /docker.stderr from the stderr of the worker.
+     * With LOG_STDERR, it reaches that file, see testPhpFpmLogsToTheFilesFromTheEnvironment(). The setting is checked
+     * too, because the container log alone would not tell /docker.stderr from the stderr of the worker.
      * The PHP CLI has no error log of its own: its messages go to the stderr of the command, e.g. of docker compose
      * exec, not to the container log.
      */
@@ -230,5 +246,22 @@ trait PhpEnvironmentChecks
     public function testComposerVersionFromTheEnvironment(): void
     {
         self::assertMatchesRegularExpression('/^Composer version 1\.\d+\.\d+ /m', $this->stdout('composer --version 2>/dev/null', $this->environmentContainer()));
+    }
+
+    /**
+     * php.session.upload_progress.enabled=On enables the upload progress, which the images disable, in the PHP CLI and
+     * in PHP-FPM: a running worker of PHP-FPM, asked over FastCGI, has it on, so no setting of its pool turns it off
+     * again.
+     */
+    public function testSessionUploadProgressFromTheEnvironment(): void
+    {
+        $container = $this->startTestContainer('session-upload-progress', ['php.session.upload_progress.enabled' => 'On']);
+        self::assertSame(
+            "enabled\n",
+            $this->stdout("php -r 'echo ini_get(\"session.upload_progress.enabled\") ? \"enabled\" : \"disabled\", PHP_EOL;'", $container),
+        );
+        $worker = json_decode($this->phpFpmBody($container, 'test=session_upload_progress'), true);
+        self::assertIsArray($worker);
+        self::assertTrue($worker['upload_progress_enabled'] ?? null, 'the worker of PHP-FPM should have the upload progress on');
     }
 }

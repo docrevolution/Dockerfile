@@ -1,6 +1,6 @@
 # Environment variables
 
-The container entrypoint applies these variables every time a container starts. That includes the default `supervisord` command and one-off commands such as `docker compose run --rm app php -v`. Recreate the container after changing a value.
+The container entrypoint applies these variables every time a container starts. That includes the default `supervisord` command and one-off commands such as `docker compose run --rm app php -v`. Recreate the container after changing a value. [Cron jobs](customization.md#cron-jobs) get the variables of the container too.
 
 Each section names the images it applies to. Image names are given without tag; `php-*` means `php`, `php-dev`, `php-nginx`, `php-nginx-dev`, `php-apache` and `php-apache-dev`.
 
@@ -18,11 +18,11 @@ services:
 
 ## Application user
 
-Images: `base-app`, `php-*`.
+Images: `php-*`.
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `APPLICATION_USER` | `application` | User the `cli` entrypoint runs `CLI_SCRIPT` as. |
+| `APPLICATION_USER` | `application` | User the `cli` entrypoint runs `CLI_SCRIPT` as; if it is empty, `application`. |
 | `APPLICATION_GROUP` | `application` | Information only. The group is created when the image is built; changing the variable has no effect. |
 | `APPLICATION_UID` | `1000` | Information only: UID of the `application` user. To change it, see [Other UID or GID](customization.md#other-uid-or-gid). |
 | `APPLICATION_GID` | `1000` | Information only: GID of the `application` group. To change it, see [Other UID or GID](customization.md#other-uid-or-gid). |
@@ -30,13 +30,14 @@ Images: `base-app`, `php-*`.
 
 ## Container
 
-Images: `base`, `base-app`, `php-*`.
+Images: `php-*`.
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `CLI_SCRIPT` | not set | Command the `cli` entrypoint runs as `APPLICATION_USER`. Works in `base-app` and `php-*` only; in the other images `cli` fails because `APPLICATION_USER` is not set. See [Customization](customization.md#commands). |
-| `LOG_STDOUT` | container stdout | File that `/docker.stdout` points to. Nginx and Apache write their access logs there, syslog-ng the messages of the services, for example of cron and Postfix. PHP-FPM does not, see [Known issues](known-issues.md#log_stdout-and-log_stderr-for-php-fpm). |
-| `LOG_STDERR` | container stderr | File that `/docker.stderr` points to. Nginx and Apache write their error logs there. The errors of PHP scripts end up there only in `php` and `php-dev`, see [Known issues](known-issues.md#log_stdout-and-log_stderr-for-php-fpm). |
+| `CLI_SCRIPT` | not set | Command the `cli` entrypoint runs as `APPLICATION_USER`. See [Customization](customization.md#commands). |
+| `CRONJOB_<NAME>` | not set | A cron job, one variable per job with any name after `CRONJOB_`: the time, the user and the command, for example `*/5 * * * * application /usr/local/bin/php /app/bin/console app:cleanup`. A value that is not such a job, or a user that does not exist, makes the container exit at start. Where `docker-service disable cron` switched cron off, the variable switches it on again when the container starts `supervisord`. See [Cron jobs](customization.md#cron-jobs). |
+| `LOG_STDOUT` | container stdout | Not recommended: file that `/docker.stdout` points to, instead of the stdout of the container. All services write there what goes to stdout: Nginx, Apache and PHP-FPM their access logs, syslog-ng the messages of the services up to the level `warning`, for example of cron and Postfix, and the stdout of the cron jobs of `docker-cronjob` and of the `CRONJOB_<NAME>` variables, see [Cron jobs](customization.md#cron-jobs), and supervisord what the services print to their stdout. `docker compose logs` no longer shows it, and the image does not rotate the file. The messages of supervisord itself, for example `spawned: 'nginxd'`, stay in the container log. A file that does not exist yet is created as `root:root` with mode `0644` at the start of the container; a file that exists keeps its owner and mode. If it cannot be created or written, for example in a missing or read-only directory, the logs stay in the container log, and the log says so. See [Logs](customization.md#logs). |
+| `LOG_STDERR` | container stderr | Not recommended, as `LOG_STDOUT`: file that `/docker.stderr` points to. Nginx and Apache write their error logs there, PHP-FPM its own messages and the errors of the PHP scripts it runs, syslog-ng the messages of the services from the level `err` and the stderr of these cron jobs, and supervisord what the services print to their stderr, for example the messages of sshd and of the Blackfire agent. `php.error_log` gives the PHP errors of PHP-FPM and the PHP CLI a file of their own instead, in a directory that `application` may write to, for example `/app`. A new file is created as for `LOG_STDOUT`. |
 | `TZ` | not set (UTC) | Time zone of the container, for example `Europe/Berlin`. It applies to `date`, cron and the time stamps supervisord writes to the container log. PHP uses `PHP_DATE_TIMEZONE` instead, see [Time zone](customization.md#time-zone). |
 
 ## Web server
@@ -83,13 +84,13 @@ Two more variables control PHP itself:
 | Variable | Default | Effect |
 | --- | --- | --- |
 | `PHP_DISMOD` | not set | Comma-separated list of extensions to disable, for example `redis,apcu`. Each entry matches part of an extension's ini file name, so `pgsql` also disables `pdo_pgsql`. Extensions compiled into PHP, such as `json`, cannot be disabled. |
-| `COMPOSER_VERSION` | `2` | Major version the `composer` command runs: `2` or `1`. Applied when a container starts; during `docker build`, `composer` is Composer 2, see [Composer](images/php.md#composer). Composer 1 prints deprecation notices on PHP 8.4 and newer. |
+| `COMPOSER_VERSION` | `2` | Major version the `composer` command runs: `2` or `1`. Applied when a container starts; during `docker build`, `composer` is Composer 2, see [Composer](images/php.md#composer). Composer 1 prints deprecation notices on PHP 8.4 and newer and cannot download packages from PHP 8.5 on, see [Known issues](known-issues.md#composer-1-on-php-84-to-86). |
 
 ## PHP-FPM
 
 Images: `php-*`.
 
-`fpm.global.<key>` sets a directive in the `[global]` section of the PHP-FPM configuration, for example `fpm.global.log_level: debug`. `fpm.pool.<key>` sets a directive in the pool (section `[www]` in `/opt/docker/etc/php/fpm/pool.d/application.conf`), for example `fpm.pool.pm.max_requests: "500"`. The directives that the official PHP image sets in its own pool file, such as `listen` and `clear_env`, cannot be changed this way, see [Known issues](known-issues.md#fpmpoolkey-for-the-directives-of-dockerconf).
+`fpm.global.<key>` sets a directive in the `[global]` section of the PHP-FPM configuration, for example `fpm.global.log_level: debug`. `fpm.pool.<key>` sets a directive in the pool `[www]`, for example `fpm.pool.pm.max_requests: "500"`, also one that the official PHP image sets in its pool file `docker.conf`, such as `clear_env` or `access.log`. The values go to `/opt/docker/etc/php/fpm/pool.d/zz-environment.conf`, which PHP-FPM reads after the pool files of the image, see [Configuration files](customization.md#php).
 
 The following shortcuts set a single directive:
 
@@ -142,9 +143,9 @@ Three timeouts end a long request:
 | --- | --- | --- | --- |
 | `WEB_PHP_TIMEOUT` | `600` | Seconds the web server waits for PHP-FPM | Nginx and Apache answer `504 Gateway Time-out`. |
 | `FPM_REQUEST_TERMINATE_TIMEOUT` | `0` (no limit) | Seconds PHP-FPM lets a request run (`request_terminate_timeout`) | PHP-FPM kills the process. Nginx answers `502 Bad Gateway`, Apache `503 Service Unavailable`. |
-| `PHP_MAX_EXECUTION_TIME` | `300` | Seconds a PHP script may run (`max_execution_time`) | PHP stops the script with a fatal error, status `500`. Only the time PHP itself runs counts: time spent waiting, for example in `sleep()`, does not. The PHP CLI has no limit. |
+| `PHP_MAX_EXECUTION_TIME` | `300` | Seconds a PHP script may run (`max_execution_time`) | PHP stops the script with a fatal error, status `500`. Only the time PHP itself runs counts: time spent waiting, for example in `sleep()`, does not. In the `8.6` tags, waiting counts as well, see [PHP 8.6](images/php.md#php-86). The PHP CLI has no limit. |
 
-For long requests, raise `PHP_MAX_EXECUTION_TIME` if PHP itself runs longer than five minutes, and `WEB_PHP_TIMEOUT` if the whole request takes longer than ten:
+For long requests, raise `PHP_MAX_EXECUTION_TIME` if PHP itself runs longer than five minutes (in the `8.6` tags: if the request takes longer than five minutes), and `WEB_PHP_TIMEOUT` if the whole request takes longer than ten:
 
 ```yaml
 services:
@@ -161,7 +162,7 @@ Images: `php-dev`, `php-nginx-dev`, `php-apache-dev`.
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `PHP_DEBUGGER` | not set (Xdebug) | Debugger extension to load: `xdebug`, `blackfire` or `none`. The image contains the Blackfire PHP extension, but not the Blackfire agent. With `blackfire`, supervisord still starts the `blackfire-agent` service; it exits because the agent is missing and is restarted over and over, which fills the container log, see [Known issues](known-issues.md#blackfire-agent). |
+| `PHP_DEBUGGER` | not set (Xdebug) | Debugger extension to load: `xdebug`, `blackfire` or `none`. With `blackfire` and both `BLACKFIRE_SERVER_ID` and `BLACKFIRE_SERVER_TOKEN` set, supervisord also runs the Blackfire agent of the Blackfire CLI (`blackfire agent:start`) as the service `blackfire-agent`, and the extension sends its profiles to it over `/var/run/blackfire/agent.sock`. Without the two, the agent is not started; to use an agent in a container of its own, point the extension at it with `php.blackfire.agent_socket`, for example `tcp://blackfire:8307`. |
 | `XDEBUG_MODE` | `debug` | `xdebug.mode` |
 | `XDEBUG_START_WITH_REQUEST` | `trigger` | `xdebug.start_with_request` |
 | `XDEBUG_CLIENT_HOST` | `localhost` | `xdebug.client_host` |
@@ -169,8 +170,8 @@ Images: `php-dev`, `php-nginx-dev`, `php-apache-dev`.
 | `XDEBUG_DISCOVER_CLIENT_HOST` | `1` | `xdebug.discover_client_host` |
 | `XDEBUG_TRIGGER_VALUE` | empty | `xdebug.trigger_value` |
 | `XDEBUG_OUTPUT_DIR` | `/tmp/debug` | `xdebug.output_dir` |
-| `BLACKFIRE_SERVER_ID` | not set | `blackfire.server_id`, used with `PHP_DEBUGGER=blackfire` |
-| `BLACKFIRE_SERVER_TOKEN` | not set | `blackfire.server_token`, used with `PHP_DEBUGGER=blackfire` |
+| `BLACKFIRE_SERVER_ID` | not set | `blackfire.server_id`, and the server ID of the Blackfire agent; used with `PHP_DEBUGGER=blackfire` |
+| `BLACKFIRE_SERVER_TOKEN` | not set | `blackfire.server_token`, and the server token of the Blackfire agent; used with `PHP_DEBUGGER=blackfire` |
 
 Each `XDEBUG_*` variable you set is written at start to `98-webdevops.ini`, after the image's Xdebug defaults and the `php.*` variables, so it wins over both. Your own `php.ini` is loaded after it and wins over the variables, see [Configuration files](customization.md#php).
 
@@ -182,13 +183,15 @@ Each service reads its options when it starts. A service only runs if it is enab
 | --- | --- |
 | `SERVICE_SUPERVISOR_OPTS` | Extra arguments for `supervisord`, for example `--loglevel=debug`. |
 | `SERVICE_SYSLOG_OPTS` | Extra arguments for `syslog-ng`. |
-| `SERVICE_CRON_OPTS` | Extra arguments for `cron -f` (Debian/Ubuntu) or `crond -f` (Alpine). |
-| `SERVICE_SSH_OPTS` | Extra arguments for `sshd -D`. |
+| `SERVICE_CRON_OPTS` | Extra arguments for `cron -f` (Debian) or `crond -f` (Alpine). |
+| `SERVICE_SSH_OPTS` | Extra arguments for `sshd -D -e`. With `-e`, sshd logs to its stderr, see [Logs](customization.md#logs). |
 | `SERVICE_DNSMASQ_OPTS` | Extra arguments for `dnsmasq`. |
 | `SERVICE_DNSMASQ_USER` | User `dnsmasq` runs as. Default: `root`. |
 | `SERVICE_NGINX_OPTS` | Extra arguments for `nginx`, appended after `-g 'daemon off;'`. |
 | `SERVICE_APACHE_OPTS` | Extra arguments for Apache, for example `-DMYFLAG`. |
+| `SERVICE_POSTFIX_OPTS` | Options for the `postfix` command, given before `start`, `stop` and `reload`, for example `-v`: the `postfix` command then logs in more detail while it starts and stops Postfix; the mail daemons keep their log level. The messages reach the container log, on Debian through syslog. If Postfix does not start, for example because of an unknown option, supervisord gives up after four attempts and the container log shows `postfix <options> start failed`. |
 | `SERVICE_PHPFPM_OPTS` | Extra arguments for `php-fpm`, for example `-dmax_input_time=120`. |
+| `SERVICE_BLACKFIRE_AGENT_OPTS` | Extra arguments for `blackfire agent:start`, for example `--socket=tcp://0.0.0.0:8307`. Only in the development images, where the agent runs with `PHP_DEBUGGER=blackfire` and the server credentials, see [Development images](#development-images). If the agent does not start, for example because of an unknown option, supervisord gives up after four attempts. |
 | `POSTFIX_RELAYHOST` | Postfix `relayhost`, for example `[mail.example.com]:25`. The relay host must accept mail from the container without a login; there is no variable for one. See [Mail](images/php.md#mail). |
-| `POSTFIX_MYNETWORKS` | Postfix `mynetworks`. |
+| `POSTFIX_MYNETWORKS` | Postfix `mynetworks`. Other Postfix settings have no variable; set them with `postconf -e`, for example `postconf -e "message_size_limit = 52428800"`, in a [service hook](customization.md#service-hooks) in `/opt/docker/bin/service.d/postfix.d/`. |
 | `VIRTUAL_HOST` | Comma-separated host names. When `dnsmasq` starts, each one is added to its configuration as `address=/<host>/127.0.0.1`; each `*.example.com` becomes `address=/.example.com/127.0.0.1`, a wildcard for all its subdomains. |

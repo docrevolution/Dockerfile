@@ -2,16 +2,17 @@
 
 PHP-FPM on top of the official PHP image, with the webdevops entrypoint, `supervisord`, cron, syslog-ng and the `application` user. The `-dev` variant adds Xdebug, the Blackfire extension, Postfix and an SSH server for local development.
 
-`webdevops/php-official` is built from the same Dockerfiles as `webdevops/php`.
+`webdevops/php-official` is deprecated: it is the same image as `webdevops/php` under a second name, published only for the tags `8.2` to `8.5` and their `-alpine` tags. Switch to `webdevops/php` now, see [Replacing discontinued images](../discontinued-images.md#webdevopsphp-official).
 
 ## Tags
 
 | Tags | Based on |
 | --- | --- |
 | `8.2`, `8.3`, `8.4`, `8.5` | `php:<version>-fpm-bookworm` (Debian 12) |
-| `8.2-alpine`, `8.3-alpine`, `8.4-alpine`, `8.5-alpine` | `php:<version>-fpm-alpine` |
+| `8.6` | `php:8.6-fpm-trixie` (Debian 13) |
+| `8.2-alpine`, `8.3-alpine`, `8.4-alpine`, `8.5-alpine`, `8.6-alpine` | `php:<version>-fpm-alpine` |
 
-Both `webdevops/php` and `webdevops/php-dev` use these tags. For the differences between the Debian and the Alpine tags, see [Debian or Alpine](#debian-or-alpine).
+Both `webdevops/php` and `webdevops/php-dev` use these tags. For the differences between the Debian and the Alpine tags, see [Debian or Alpine](#debian-or-alpine); for what is different in PHP 8.6, see [PHP 8.6](#php-86).
 
 Always use one of these tags: an image without a tag (`latest`) and the `alpine` tag are old builds from 2019 and 2020, see [Known issues](../known-issues.md#latest-and-alpine-tags-of-the-php-images).
 
@@ -29,7 +30,7 @@ PHP-FPM listens on port `9000`. For a web server in the same container use [`php
 
 ## Services
 
-Started by default: `php-fpm`, `cron`, `syslog`. The `-dev` variant also starts `postfix` and `ssh`. See [Customization](../customization.md#services). PHP-FPM listens on port `9000` of all IPv6 and IPv4 addresses; if the container has no IPv6, of all IPv4 addresses.
+Started by default: `php-fpm`, `cron`, `syslog`. The `-dev` variant also starts `postfix` and `ssh`. See [Customization](../customization.md#services). Add cron jobs with [`CRONJOB_<NAME>` variables](../customization.md#cron-jobs). PHP-FPM listens on port `9000` of all IPv6 and IPv4 addresses; if the container has no IPv6, of all IPv4 addresses.
 
 ## PHP configuration
 
@@ -56,16 +57,18 @@ Applications that read the upload progress from the session, using a form field 
 
 All tags contain these extensions:
 
-`amqp`, `apcu`, `bcmath`, `bz2`, `calendar`, `ctype`, `curl`, `date`, `dom`, `excimer`, `exif`, `ffi`, `fileinfo`, `filter`, `ftp`, `gd`, `gettext`, `gmp`, `hash`, `iconv`, `imagick`, `intl`, `json`, `ldap`, `libxml`, `mbstring`, `memcached`, `mongodb`, `mysqli`, `mysqlnd`, `openssl`, `opentelemetry`, `pcntl`, `pcre`, `pdo`, `pdo_mysql`, `pdo_pgsql`, `pdo_sqlite`, `pgsql`, `phar`, `posix`, `protobuf`, `random`, `readline`, `redis`, `reflection`, `session`, `shmop`, `simplexml`, `soap`, `sockets`, `sodium`, `spl`, `sqlite3`, `standard`, `sysvmsg`, `sysvsem`, `sysvshm`, `tokenizer`, `vips`, `xml`, `xmlreader`, `xmlrpc`, `xmlwriter`, `xsl`, `yaml`, `Zend OPcache`, `zip`, `zlib`
+`amqp`, `apcu`, `bcmath`, `bz2`, `calendar`, `ctype`, `curl`, `date`, `dom`, `excimer`, `exif`, `ffi`, `fileinfo`, `filter`, `ftp`, `gd`, `gettext`, `gmp`, `hash`, `iconv`, `imagick`, `intl`, `json`, `ldap`, `libxml`, `mbstring`, `memcached`, `mongodb`, `mysqli`, `mysqlnd`, `openssl`, `opentelemetry`, `pcntl`, `pcre`, `pdo`, `pdo_mysql`, `pdo_pgsql`, `pdo_sqlite`, `pgsql`, `phar`, `posix`, `protobuf`, `random`, `readline`, `redis`, `reflection`, `session`, `shmop`, `simplexml`, `soap`, `sockets`, `sodium`, `spl`, `sqlite3`, `standard`, `sysvmsg`, `sysvsem`, `sysvshm`, `tokenizer`, `xml`, `xmlreader`, `xmlwriter`, `xsl`, `yaml`, `Zend OPcache`, `zip`, `zlib`
 
 The tags differ in these extensions. Each column covers both tags of a PHP version, for example `8.5` and `8.5-alpine`; "Debian only" marks an extension that only the Debian tag contains.
 
-| Extension | `8.2` | `8.3` | `8.4` | `8.5` |
-| --- | :---: | :---: | :---: | :---: |
-| `lexbor` ([new in PHP 8.5](https://php.watch/versions/8.5/changelog)) | – | – | – | ✓ |
-| `uri` ([new in PHP 8.5](https://www.php.net/releases/8.5/en.php)) | – | – | – | ✓ |
-| `imap` ([moved to PECL in PHP 8.4](https://wiki.php.net/rfc/unbundle_imap_pspell_oci8)) | ✓ | ✓ | – | – |
-| ionCube Loader ([skipped on Alpine](../../provisioning/php/general/provision/bootstrap.d/30-setup-ioncube.sh)) | Debian only | Debian only | Debian only | Debian only |
+| Extension | `8.2` | `8.3` | `8.4` | `8.5` | `8.6` |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| `lexbor` ([new in PHP 8.5](https://php.watch/versions/8.5/changelog)) | – | – | – | ✓ | ✓ |
+| `uri` ([new in PHP 8.5](https://www.php.net/releases/8.5/en.php)) | – | – | – | ✓ | ✓ |
+| `imap` ([moved to PECL in PHP 8.4](https://wiki.php.net/rfc/unbundle_imap_pspell_oci8)) | ✓ | ✓ | – | – | – |
+| `vips` ([not built for PHP 8.6](#php-86)) | ✓ | ✓ | ✓ | ✓ | – |
+| `xmlrpc` ([not built for PHP 8.6](#php-86)) | ✓ | ✓ | ✓ | ✓ | – |
+| ionCube Loader ([skipped on Alpine](../../provisioning/php/general/provision/bootstrap.d/30-setup-ioncube.sh), [not installed from PHP 8.6 on](#php-86)) | Debian only | Debian only | Debian only | Debian only | – |
 
 PHP loads the extensions in the CLI and in PHP-FPM of `php`, `php-nginx`, `php-apache` and their `-dev` variants.
 
@@ -118,17 +121,41 @@ Every PHP version comes as a Debian tag (`8.5`) and an Alpine tag (`8.5-alpine`)
 
 | Topic | Debian | Alpine |
 | --- | --- | --- |
-| [Base image](#tags) | `php:<version>-fpm-bookworm` (Debian 12) | `php:<version>-fpm-alpine` |
+| [Base image](#tags) | `php:<version>-fpm-bookworm` (Debian 12); PHP 8.6: `php:8.6-fpm-trixie` (Debian 13) | `php:<version>-fpm-alpine` |
 | [Download size](https://hub.docker.com/r/webdevops/php/tags) of `webdevops/php:8.5` | about 430 MB | about 170 MB |
-| [ionCube Loader](#php-extensions) | included | not included |
+| [ionCube Loader](#php-extensions) | included up to PHP 8.5 | not included |
 | [`imap` extension](#php-extensions) | `8.2` and `8.3` only | `8.2-alpine` and `8.3-alpine` only |
 | [Build tools for extensions](#installing-more-extensions) | included | installed by `docker-php-ext-install`; for PIE install `$PHPIZE_DEPS` |
 | [Locales](../customization.md#locales) | several hundred, for example `de_DE.utf8` | none |
 | [Installing packages](../customization.md#tools-for-your-dockerfile) | `apt-install`, from the Debian components `main`, `contrib` and `non-free` | `apk-install` |
-| [`docker-cronjob`](../customization.md#cron-jobs) | works | does not work, see [Known issues](../known-issues.md#docker-cronjob-on-alpine) |
+| [Cron jobs](../customization.md#cron-jobs) | the `CRONJOB_<NAME>` variables go to `/etc/cron.d/webdevops-environment`, the lines of `docker-cronjob` to `/etc/cron.d/webdevops-docker`; day of week `0`-`7`; `/usr/local/bin/docker-cronjob-shell` adds the variables of the container to the jobs, not those whose names are not valid in the shell, and sends their output through syslog to the stdout and stderr of the container, or with `MAILTO` by mail | both go without the user to `/etc/crontabs/<user>`; day of week `0`-`6`; `crond` passes the variables of the container on; `docker-cronjob-shell` sends the output through syslog to the stdout and stderr of the container |
 | [`docker-image-cleanup`](../customization.md#tools-for-your-dockerfile) | works | works |
 | [Apache index files](../environment-variables.md#web-server) in `php-apache` | `index.html`, `index.cgi`, `index.pl`, `index.php`, `index.xhtml`, `index.htm` come before `WEB_DOCUMENT_INDEX` | `index.html` comes before `WEB_DOCUMENT_INDEX` |
 | [`mail()` without Postfix](#mail) | fails: there is no `sendmail` command | fails: BusyBox `sendmail` finds no mail server |
+
+## PHP 8.6
+
+The `8.6` and `8.6-alpine` tags are built on PHP 8.6. Compared with PHP 8.5:
+
+- **Debian 13:** The Debian tag `8.6` is based on Debian 13 (trixie) instead of Debian 12, because GD in PHP 8.6 needs a newer libavif than Debian 12 provides. Package names differ between the two releases, for example `libzip5` instead of `libzip4`, and `apt-add-repository` does not work, see [Known issues](../known-issues.md#apt-add-repository-in-the-php-86-images).
+- **Thread safe (ZTS):** The official PHP 8.6 images, and therefore all `8.6` tags, are built thread safe. Extensions that you compile yourself with PIE or `docker-php-ext-install` are built to match.
+- **`max_execution_time` counts waiting:** In thread-safe PHP, the limit of `PHP_MAX_EXECUTION_TIME` (`max_execution_time`) counts the elapsed time, including time spent waiting, for example in `sleep()`, for an HTTP response or for a command started with `exec()`; PHP stops the script with the fatal error once the call returns. In PHP 8.5 and older, only the time PHP itself runs counts. Raise `PHP_MAX_EXECUTION_TIME` if your requests wait longer than its default of 300 seconds.
+- **No `pecl`:** The official PHP 8.6 images no longer contain `pecl` and `pear`. Install extensions with PIE, see [Installing more extensions](#installing-more-extensions).
+- **No `vips` and `xmlrpc`:** Both extensions are abandoned upstream and do not build against PHP 8.6.
+  - Instead of `vips`, use [`jcupitt/vips`](https://github.com/libvips/php-vips) 2.x, which calls libvips through FFI. libvips and the `ffi` extension are part of the images. By default PHP allows FFI only on the command line and in preloaded scripts; to use it in PHP-FPM, set `php.ffi.enable: "true"`.
+  - Instead of `xmlrpc`, use a userland library such as [`phpxmlrpc/phpxmlrpc`](https://github.com/gggeek/phpxmlrpc).
+- **No ionCube Loader:** The PHP 8.6 images and later do not contain the ionCube Loader, also once ionCube supports these PHP versions. Its loader for thread-safe PHP does not load in the official images, which are built without Zend signals; applications that need ionCube stay on PHP 8.5.
+- **Healthcheck:** The `8.6` tags run `docker-healthcheck` as their `HEALTHCHECK`, so Docker reports a container as `unhealthy` when a service such as PHP-FPM or Postfix failed, see [Healthcheck](../customization.md#healthcheck).
+- **Development images:** Xdebug is a 3.6 pre-release.
+- **Unreleased extension versions:** `apcu`, `memcached` and `yaml` have no release that supports PHP 8.6 yet and are built from their development branches; `redis` is the release candidate 6.4.0RC3; `protobuf` is built with a fix that is not released yet.
+
+```yaml
+services:
+  php:
+    image: webdevops/php:8.6
+    environment:
+      php.ffi.enable: "true"
+```
 
 ## Production
 
@@ -136,7 +163,7 @@ Use the images without `-dev` in production. The `-dev` images load Xdebug and s
 
 Check these defaults for your application:
 
-- **PHP-FPM processes:** `pm.max_children` is `5` (`FPM_PM_MAX_CHILDREN`). PHP-FPM handles at most five requests at the same time; further requests wait. When that happens, the container log shows `server reached pm.max_children setting (5), consider raising it`. Raise the value if the container has memory to spare; each process can use up to `memory_limit` (`512M`). If the log shows `seems busy (you may need to increase pm.start_servers, or pm.min/max_spare_servers)`, PHP-FPM starts processes too slowly for the load; raise `FPM_PM_START_SERVERS` and the spare server settings, see [PHP-FPM](../environment-variables.md#php-fpm).
+- **PHP-FPM processes:** `pm.max_children` is `5` (`FPM_PM_MAX_CHILDREN`). PHP-FPM handles at most five requests at the same time; further requests wait. When that happens, PHP-FPM logs `server reached pm.max_children setting (5), consider raising it` to the container log, or to the file of [`LOG_STDERR`](../environment-variables.md#container). Raise the value if the container has memory to spare; each process can use up to `memory_limit` (`512M`). If the log shows `seems busy (you may need to increase pm.start_servers, or pm.min/max_spare_servers)`, PHP-FPM starts processes too slowly for the load; raise `FPM_PM_START_SERVERS` and the spare server settings, see [PHP-FPM](../environment-variables.md#php-fpm).
 - **Code in the image:** if your Dockerfile copies the application code into the image, set `PHP_OPCACHE_VALIDATE_TIMESTAMPS: "0"`. PHP then no longer checks the files for changes; a changed file takes effect only after PHP-FPM restarts. Do not use it with code mounted from the host.
 - **Errors:** `display_errors` is `0` (`PHP_DISPLAY_ERRORS`), so error messages are not shown to visitors. Keep it that way.
 - **Uploads and long requests:** the limits are in [Uploads and long requests](../environment-variables.md#uploads-and-long-requests).
@@ -207,7 +234,7 @@ Mail from PHP-FPM and from the PHP CLI then shows up in Mailpit at http://localh
 
 `php-dev` is built on `php` and changes the following:
 
-- Xdebug is loaded by default (`xdebug.mode=debug`, `xdebug.start_with_request=trigger`, `xdebug.client_port=9003`), see [Xdebug with an IDE](#xdebug-with-an-ide). `PHP_DEBUGGER` switches to Blackfire or turns both off, see [Development images](../environment-variables.md#development-images). Known issue: the [Blackfire agent is missing](../known-issues.md#blackfire-agent).
+- Xdebug is loaded by default (`xdebug.mode=debug`, `xdebug.start_with_request=trigger`, `xdebug.client_port=9003`), see [Xdebug with an IDE](#xdebug-with-an-ide). `PHP_DEBUGGER` switches to Blackfire or turns both off, see [Development images](../environment-variables.md#development-images). With Blackfire and its server credentials, the Blackfire agent runs in the container too.
 - `opcache.revalidate_freq` is `0`, so changed files are picked up immediately.
 - Postfix and an SSH server are started. Postfix sends mail to real recipients unless you set a relay host, see [Mail](#mail).
 - `root` and `application` have the password `dev`. Use the `-dev` images for local development only.
