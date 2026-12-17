@@ -23,9 +23,15 @@ if [ "$#" -gt 0 ]; then
     fi
 fi
 
+# PIE takes a GitHub token from COMPOSER_AUTH, see "PHP extension builds" in CONTRIBUTING.md
+SECRET=""
+if [[ -n "${COMPOSER_AUTH:-}" ]]; then
+    SECRET="--secret id=COMPOSER_AUTH,env=COMPOSER_AUTH"
+fi
+
 # alpine
-docker build -t docrev/php:$PHP_VERSION-alpine docker/php/$PHP_VERSION-alpine
-docker build -t docrev/php-nginx:$PHP_VERSION-alpine docker/php-nginx/$PHP_VERSION-alpine
+docker build $SECRET -t docrev/php:$PHP_VERSION-alpine docker/php/$PHP_VERSION-alpine
+docker build $SECRET -t docrev/php-nginx:$PHP_VERSION-alpine docker/php-nginx/$PHP_VERSION-alpine
 
 # push to ECR
 if [ "$PUSH_ECR" = "1" ]; then
