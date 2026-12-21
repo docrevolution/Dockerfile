@@ -30,7 +30,8 @@ if [[ -n "${COMPOSER_AUTH:-}" ]]; then
 fi
 
 # alpine
-docker build $SECRET -t docrev/php:$PHP_VERSION-alpine docker/php/$PHP_VERSION-alpine
+docker pull php:$PHP_VERSION-fpm-alpine
+docker build $SECRET -t docrev/php:$PHP_VERSION-alpine -t webdevops/php:$PHP_VERSION-alpine docker/php/$PHP_VERSION-alpine
 docker build $SECRET -t docrev/php-nginx:$PHP_VERSION-alpine docker/php-nginx/$PHP_VERSION-alpine
 
 # push to ECR
@@ -46,12 +47,6 @@ if [ "$PUSH_ECR" = "1" ]; then
     image=php-nginx
     repo=docrev/$image
     tag=$ECR_REGISTRY/$repo:$PHP_VERSION-alpine
-
-    # create the repository if it does not exist yet
-    if ! aws ecr describe-repositories --region "$AWS_REGION" --repository-names "$repo" >/dev/null 2>&1; then
-        echo "Creating ECR repository $repo"
-        aws ecr create-repository --region "$AWS_REGION" --repository-name "$repo"
-    fi
 
     docker tag docrev/$image:$PHP_VERSION-alpine "$tag"
     docker push "$tag"
